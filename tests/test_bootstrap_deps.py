@@ -1,7 +1,9 @@
 import hashlib
+import http.server
 import importlib.util
 import pathlib
 import tempfile
+import threading
 import unittest
 
 
@@ -13,33 +15,53 @@ SPEC.loader.exec_module(BOOTSTRAP_DEPS)
 
 
 class BootstrapDependencyTests(unittest.TestCase):
-    def test_replaces_shared_minijvm_link_without_touching_source(self):
-        source = ROOT / '.deps/minijvm-source'
-        patch = ROOT / 'patches/minijvm-horizon.patch'
-        header = ROOT / 'src/minijvm_mman.h'
-        digest = hashlib.sha256(patch.read_bytes() + header.read_bytes()).hexdigest()
+    def test_fetch_verifies_sha256_atomically_and_rejects_corruption(self):
+        payload = b'deterministic archive payload for javaswitch tests\n'
+        digest = hashlib.sha256(payload).hexdigest()
+
         with tempfile.TemporaryDirectory(prefix='bootstrap-deps-test-') as directory:
             root = pathlib.Path(directory)
-            shared = root / 'shared-minijvm'
-            shared.mkdir()
-            (shared / 'owner-data').write_text('preserve')
-            target = root / 'deps/minijvm'
-            target.parent.mkdir()
-            target.symlink_to(shared, target_is_directory=True)
-            stamp = root / 'deps/minijvm-patch.sha256'
-            shared_stamp = root / 'owner-patch-stamp'
-            shared_stamp.write_text('owner stamp')
-            stamp.symlink_to(shared_stamp)
+            served = root / 'served'
+            served.mkdir()
+            (served / 'good.bin').write_bytes(payload)
+            (served / 'corrupt.bin').write_bytes(b'tampered bytes')
 
-            BOOTSTRAP_DEPS.prepare_minijvm(source, target, patch, header, stamp, digest)
+            class QuietHandler(http.server.SimpleHTTPRequestHandler):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, directory=str(served), **kwargs)
 
-            self.assertFalse(target.is_symlink())
-            self.assertEqual((shared / 'owner-data').read_text(), 'preserve')
-            self.assertEqual((target / 'jvm/sc_mman.h').read_bytes(), header.read_bytes())
-            self.assertFalse(stamp.is_symlink())
-            self.assertEqual(shared_stamp.read_text(), 'owner stamp')
-            self.assertEqual(stamp.read_text(), digest)
-            self.assertNotEqual(target.resolve(), shared.resolve())
+                def log_message(self, format, *args):
+                    pass
+
+            server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), QuietHandler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f'http://127.0.0.1:{server.server_address[1]}'
+                dest = root / 'cache/good.archive'
+                returned = BOOTSTRAP_DEPS.fetch_url(base + '/good.bin', digest, dest)
+                self.assertEqual(returned, dest)
+                self.assertEqual(dest.read_bytes(), payload)
+                self.assertEqual(list(dest.parent.glob('.good.archive.tmp.*')), [])
+
+                bad_dest = root / 'cache/bad.archive'
+                with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
+                    BOOTSTRAP_DEPS.fetch_url(base + '/corrupt.bin', digest, bad_dest)
+                self.assertFalse(bad_dest.exists())
+                self.assertEqual(list(bad_dest.parent.glob('.bad.archive.tmp.*')), [])
+
+                # Symlinked destination must not overwrite the symlink target.
+                shared_target = root / 'shared.bin'
+                shared_target.write_bytes(b'shared immutable content')
+                linked = root / 'cache/linked.archive'
+                linked.symlink_to(shared_target)
+                BOOTSTRAP_DEPS.fetch_url(base + '/good.bin', digest, linked)
+                self.assertFalse(linked.is_symlink())
+                self.assertEqual(linked.read_bytes(), payload)
+                self.assertEqual(shared_target.read_bytes(), b'shared immutable content')
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 if __name__ == '__main__':

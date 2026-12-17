@@ -301,7 +301,9 @@ else:
     assert 'not built' in manifest['java25_runtime'].lower()
 
 with zipfile.ZipFile(dist / 'java-switch-test-package.zip') as sd:
-    for name in ['java-test', 'ffi-test', 'zero-services-test']:
+    assert 'switch/java-test/java-test.nro' not in sd.namelist()
+    assert 'switch/mc-runtime/runtimes/minijvm/minijvm_rt.jar' not in sd.namelist()
+    for name in ['ffi-test', 'zero-services-test']:
         path = dist / (name + '.nro')
         if path.exists():
             assert sd.read(f'switch/{name}/{name}.nro') == path.read_bytes()

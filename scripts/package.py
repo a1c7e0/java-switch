@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import datetime,hashlib,io,json,os,pathlib,shutil,struct,subprocess,tarfile,zipfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-DIST=ROOT/'dist';nro=DIST/'java-test.nro';data=nro.read_bytes()
-elf=(ROOT/'build/java-test.elf').read_bytes()
+DIST=ROOT/'dist';nro=DIST/'ffi-test.nro';data=nro.read_bytes()
+elf=(ROOT/'build/ffi-test.elf').read_bytes()
 
 def sha256(path):return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
@@ -163,7 +163,7 @@ def validate_java25_runtime():
 assert data[16:20]==b'NRO0' and elf[:6]==b'\x7fELF\x02\x01'
 assert struct.unpack_from('<HH',elf,16)==(3,183)
 size=struct.unpack_from('<I',data,24)[0];assert data[size:size+4]==b'ASET'
-apps=['java-test','ffi-test']
+apps=['ffi-test']
 probe=DIST/'zero-services-test.nro'
 java25_nro=DIST/'java25-test.nro'
 java25=None
@@ -199,7 +199,6 @@ for app in apps:
     assert nacp[0x3060:0x3070].split(b'\0')[0]==b'0.2.0'
 sd=DIST/'COPY_TO_SD';runtime=sd/'switch/mc-runtime'
 if sd.exists():shutil.rmtree(sd)
-(sd/'switch/java-test').mkdir(parents=True);shutil.copyfile(nro,sd/'switch/java-test/java-test.nro')
 (sd/'switch/ffi-test').mkdir(parents=True);shutil.copyfile(DIST/'ffi-test.nro',sd/'switch/ffi-test/ffi-test.nro')
 if probe.exists():
     (sd/'switch/zero-services-test').mkdir(parents=True)
@@ -207,9 +206,7 @@ if probe.exists():
 if java25:
     (sd/'switch/java25-test').mkdir(parents=True)
     shutil.copyfile(java25_nro,sd/'switch/java25-test/java25-test.nro')
-for path in ['logs','tests','runtimes/minijvm','instances/java-smoke','licenses','tmp']:(runtime/path).mkdir(parents=True)
-shutil.copyfile(ROOT/'build/minijvm_rt.jar',runtime/'runtimes/minijvm/minijvm_rt.jar')
-for name in ['diagnostic-tests.jar','dependency.jar']:shutil.copyfile(ROOT/'build'/name,runtime/'tests'/name)
+for path in ['logs','tests','instances/java-smoke','licenses','tmp']:(runtime/path).mkdir(parents=True)
 shutil.copyfile(ROOT/'build/java25-tests.jar',runtime/'tests/java25-tests.jar')
 shutil.copyfile(ROOT/'build/java25-hello.jar',runtime/'tests/java25-hello.jar')
 if java25:
@@ -232,8 +229,6 @@ shutil.copyfile(ROOT/'README.md',sd/'JAVA-SWITCH-README.md')
 with tarfile.open(DIST/'java-switch-source.tar.gz','w:gz',dereference=True) as archive:
     for name in subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).split(b'\0'):
         if name:archive.add(ROOT/name.decode(),arcname='java-switch/'+name.decode())
-    archive.add(ROOT/'.deps/minijvm-source',arcname='third-party/minijvm-source')
-    archive.add(ROOT/'.deps/minijvm',arcname='third-party/minijvm-horizon-c')
     archive.add(ROOT/'.deps/libffi-source',arcname='third-party/libffi-source')
     if probe.exists() or java25:
         upstream=ROOT/'.deps/openjdk25.archive'
@@ -313,7 +308,7 @@ with zipfile.ZipFile(DIST/'java-switch-test-package.zip','w',zipfile.ZIP_DEFLATE
         if path.is_file():z.write(path,path.relative_to(sd))
 manifest={'source_revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
     'source_tree_dirty':bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT)),
-    'horizon_execution':'NOT TESTED','java8_interpreter':'built and host-tested',
+    'horizon_execution':'NOT TESTED',
     'java25_runtime':(('EXPERIMENTAL: genuine cross-built OpenJDK 25 Zero VM linked into an AArch64 Horizon PIE and NRO'
                        + (' with java.instrument/JVMTI support' if java25[8] else '')
                        + (' with additional client-referenced Java modules and HotSpot JMM provider' if java25[11] else '')
@@ -352,13 +347,13 @@ for p in sorted(DIST.iterdir()):
                  if p.name=='openjdk25-horizon-runtime.tar.gz' and java25 and java25[11] else
                  ['OpenJDK Zero VM archive and eight native java.base archives; libc/libm excluded']
                  if p.name=='openjdk25-horizon-runtime.tar.gz' else
-                 ['libnx/newlib','miniJVM Java8 or libffi component as applicable'])
+                 ['libnx/newlib','libffi AAPCS64/Horizon component as applicable'])
         verification=('PASS: AArch64 PIE link and NRO container; runtime execution unverified'
                       if p.name=='java25-test.nro' else
                       'PASS: archive/image/provider hashes validated; runtime execution unverified'
                       if p.name=='openjdk25-horizon-runtime.tar.gz' else 'PASS')
         tested='Cross-build/link checks only; no Horizon runtime execution' if java25_artifact else 'Linux cross-build and host runtime tests'
-        purposes={'java-test.nro':'Java8 interpreter diagnostic','ffi-test.nro':'Native AAPCS64/libnx W^X and page-mapping tests','zero-services-test.nro':'OpenJDK25 native synchronization/thread/fault probe; NO Java VM','java25-test.nro':'Experimental cross-built OpenJDK25 VM NRO; startup and classfile execution UNVERIFIED','openjdk25-horizon-runtime.tar.gz':'Experimental static OpenJDK25 Horizon integration inputs; startup and classfile execution NOT TESTED','javaswitch-horizon-sdk.tar.gz':'Reusable ABI 1 runtime/JNI/FFI SDK; no Horizon Java25 VM','java-switch-source.tar.gz':'Corresponding source','java-switch-test-package.zip':'Installable diagnostics'}
+        purposes={'ffi-test.nro':'Native AAPCS64/libnx W^X and page-mapping tests','zero-services-test.nro':'OpenJDK25 native synchronization/thread/fault probe; NO Java VM','java25-test.nro':'Experimental cross-built OpenJDK25 VM NRO; startup and classfile execution UNVERIFIED','openjdk25-horizon-runtime.tar.gz':'Experimental static OpenJDK25 Horizon integration inputs; startup and classfile execution NOT TESTED','javaswitch-horizon-sdk.tar.gz':'Reusable ABI 1 runtime/JNI/FFI SDK; no Horizon Java25 VM','java-switch-source.tar.gz':'Corresponding source','java-switch-test-package.zip':'Installable diagnostics'}
         if java25 and java25[8]:
             purposes['java25-test.nro']='Experimental cross-built OpenJDK25 VM with java.instrument/JVMTI; runtime startup and classfile execution UNVERIFIED'
             purposes['openjdk25-horizon-runtime.tar.gz']='Experimental static OpenJDK25 java.base/java.instrument Horizon integration inputs; startup and classfile execution NOT TESTED'

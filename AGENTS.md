@@ -14,13 +14,17 @@ Minecraft launcher, LWJGL, SDL3, and Vulkan integration live in `a1c7e0/switchcr
 ## Build & Verification Commands
 
 - **Toolchain**: Defaults to `.toolchain/opt/devkitpro` (override with `DEVKITPRO=...`).
-- **Baseline SDK & Java 8**:
+- **Baseline SDK, FFI NRO, and parallel host tests**:
   ```sh
   bash scripts/build-all.sh
   ```
 - **Complete OpenJDK 25 Zero Runtime (recommended profile)**:
   ```sh
   bash scripts/build-openjdk25-runtime.sh --with-instrument --with-minecraft
+  ```
+- **Fast host regression suite**:
+  ```sh
+  make host-test-fast
   ```
 - **Class-library host suite** (after `openjdk25.py prepare` & `configure`/`java-base`):
   ```sh
@@ -35,12 +39,10 @@ Minecraft launcher, LWJGL, SDL3, and Vulkan integration live in `a1c7e0/switchcr
 ## Architecture & Invariants
 
 1. **Public SDK ABI v1 (`include/javaswitch/runtime.h`)**:
-   - Must stay **ABI-1 compatible and VM-free** (`built_backends.openjdk25 == false` in the baseline SDK archive; one VM launch per process).
-   - Private Mbed TLS globals in `libjavaswitch.a` are isolated at build time via `scripts/isolate-private-crypto.py` (`docs/SDK_PRIVATE_CRYPTO.md`). Never use duplicate-definition linker suppression.
+   - Must stay **ABI-1 compatible and VM-free** (`built_backends.openjdk25 == false` in the baseline SDK archive; one VM launch per process). Only `"openjdk25"` is supported; the legacy Java 8 `minijvm8` backend has been removed.
 2. **Pristine upstream sources & zero-fuzz patches**:
    - Never edit `.deps/openjdk25-source` directly. Put all upstream modifications in `patches/openjdk25/*.patch` (must apply with `patch -p1 --batch --fuzz=0`) and tracked overlay files in `ports/openjdk25/src/**`.
    - `scripts/package.py` verifies every file under `patches/openjdk25/` and `ports/openjdk25/src/` is tracked in Git (`git ls-files`) before packaging.
-   - `patches/minijvm-horizon.patch` and `patches/minijvm-java8-fs.patch` own miniJVM changes (rejects classfile versions > 52.0, recognizes Horizon device roots, atomic `O_CREAT | O_EXCL` file creation).
 3. **HotSpot C++ / libnx isolation**:
    - Never include `<switch.h>` directly in HotSpot C++ (`u8`/`s8`/`Handle`/`Mutex` collide); keep libnx headers isolated to C bridge `.c` files (`horizon_*_bridge.c`).
    - C bridges are excluded from the HotSpot C++ PCH by patch `0007`.
@@ -49,7 +51,7 @@ Minecraft launcher, LWJGL, SDL3, and Vulkan integration live in `a1c7e0/switchcr
    - `javaswitch/vmem.h` uses real `svcMapPhysicalMemory` / `svcUnmapPhysicalMemory` / `svcSetMemoryPermission` (`NONE`/`R`/`RW`; `RX` fails as unsupported; `0xfa01` maps to `JS_VMEM_UNSUPPORTED` when `SystemResourceSizeTotal == 0`).
    - Private HotSpot data memory (`horizon_memory_bridge.c`) eagerly uses protected C-heap backing when `SystemResourceSizeTotal == 0`, honors `os::protect_memory(..., MEM_PROT_NONE, false)` guard pages, and skips heap/GC printers during fatal reporting until `Universe` is initialized. Both public `vmem` and private HotSpot share `src/horizon_alias.c`.
    - `safefetch_horizon.S` recovers only exact SafeFetch load PCs; unmatched faults retain libnx normal termination and bounded register/PC capture.
-5. **Horizon Paths, Classpaths & File Semantics (`docs/OPENJDK25_CLASSPATH.md`, `docs/JAVA8_FILESYSTEM.md`)**:
+5. **Horizon Paths, Classpaths & File Semantics (`docs/OPENJDK25_CLASSPATH.md`)**:
    - Path separator is `';'` (`os::path_separator()`, `java_props_md.c`, `FileSystemSupport_md.h`) because `':'` belongs to devoptab roots (`sdmc:/`, `romfs:/`).
    - `ParseUtil.decodeFileURLPath`, `FileURLMapper`, `URLClassPath`, `URLJarFile`, `Handler`, `java.io.UnixFileSystem.fromURIPath`, `UnixUriUtils.fromUri`, `UnixPath`, `FileSystemSupport_md.c`, `canonicalize_md.c`, and `horizon_realpath.h` preserve Horizon device roots and decode `%3A` before checking `/sdmc:/` or `/romfs:/`.
    - `UnixFileSystem_md.c` and `UnixNativeDispatcher.c` use `horizon_rename_replace` so `rename0` handles Horizon `fsdev_rename` `EEXIST` atomically with rollback protection.

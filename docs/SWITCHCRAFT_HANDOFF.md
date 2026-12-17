@@ -46,7 +46,7 @@ see `docs/NATIVE_RESOLVER.md`.
 | --- | --- | --- |
 | Baseline libjavaswitch.a alone | Java major 25, available=0, standard_jni=0 | JS_UNAVAILABLE / runtime-not-linked |
 | Actual VM archive forced into executable | available=1, standard_jni=1 | Attempts genuine JNI_CreateJavaVM; actual initialization/version/errors decide success |
-| minijvm8 | Java major 8 diagnostic | Rejects Java25 requests; actual loader rejects classfile69 |
+| Removed backends (e.g. `minijvm8`) | JS_BAD_ARGUMENT | Legacy Java 8 interpreter purged in favor of OpenJDK 25 |
 
 Query availability is symbol presence, not proof of startup. The SDK checks the
 real `java.specification.version` after successful creation and supports one
@@ -59,13 +59,12 @@ Java or imply that an optional native module exists.
 
 | Path | Contents |
 | --- | --- |
-| dist/java-test.nro | Preserved Java8 diagnostic |
 | dist/ffi-test.nro | Native integer/FP downcalls, W^X closures, public memory probes |
 | dist/zero-services-test.nro | Actual HotSpot service probes, no VM; A/X/Y/B/L actions |
 | dist/java25-test.nro | Genuine experimental Zero VM and native providers; startup/execution unverified |
 | dist/javaswitch-horizon-sdk.tar.gz | Baseline SDK ABI 1, public headers and libffi, no VM |
 | dist/openjdk25-horizon-runtime.tar.gz | Actual libjvm.a, ten provider archives in the instrument profile, generated resolver, JNI/JVMTI headers, image and notices |
-| dist/java-switch-source.tar.gz | Complete tracked source and full pinned OpenJDK archive plus miniJVM/libffi source |
+| dist/java-switch-source.tar.gz | Complete tracked source and full pinned OpenJDK and libffi upstream archives |
 | dist/COPY_TO_SD and test-package ZIP | Complete safely installable diagnostics/image/JAR/source tree |
 | dist/manifest.json and SHA256SUMS | Exact source revision and generated artifact hashes |
 

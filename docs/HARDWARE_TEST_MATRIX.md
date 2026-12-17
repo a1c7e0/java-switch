@@ -13,9 +13,6 @@ assets or credentials. Copy `dist/COPY_TO_SD/` to the SD root.
 
 | Artifact / action | Expected observation | Log on SD | Current evidence |
 | --- | --- | --- | --- |
-| `java-test.nro`, A | Bundled Java8 JAR: class loading, reflection, exceptions, threads, files, allocation and registered native | `switch/mc-runtime/logs/java-test.log` | IMPLEMENTED, CROSS-BUILT; equivalent interpreter workload HOST-PASSED |
-| `java-test.nro`, X | Trusted optional `UserMain` Java8 JAR from `switch/mc-runtime/tests/user.jar` | Same | IMPLEMENTED, CROSS-BUILT; not a Java25 launcher |
-| `java-test.nro`, X, trusted `UserMain` compiled for Java25 | Version 69.0 rejection before main executes, followed by failed launch and clean teardown | Same | Loader guard IMPLEMENTED, CROSS-BUILT, real JAR failures HOST-PASSED |
 | `ffi-test.nro`, A | Integer downcall 42; mixed integer/FP downcall 41.5 | `switch/mc-runtime/logs/ffi-test.log` | IMPLEMENTED, CROSS-BUILT; AAPCS64 execution unverified |
 | `ffi-test.nro`, X | Integer closure 42; mixed integer/FP closure 41.5, then successful close; or exact JIT allocation/transition Result | Same | IMPLEMENTED, CROSS-BUILT; lifecycle/error mocks HOST-PASSED |
 | `ffi-test.nro`, Y | 64 KiB reserve/commit, edge readback, uncommit/recommit/release; or exact raw syscall Result | Same | IMPLEMENTED, CROSS-BUILT; state/error mocks HOST-PASSED |
@@ -58,7 +55,7 @@ physical-device logs are reviewed.
 1. Verify package checksums and copy the entire COPY_TO_SD tree, including
    runtimes/openjdk25/lib/modules, configuration and generated data. Keep the
    bundled source/notices with the binary package. Use application-mode hbmenu.
-2. Run Java8 A, FFI A/X/Y/B and native services A/X/B/L first. Retain every raw
+2. Run FFI A/X/Y/B and native services A/X/B/L first. Retain every raw
    Result, including a permission/resource failure. These establish the unsafe
    prerequisites before entering the real VM.
 3. Run native services Y only after the ordinary probes. It deliberately faults
