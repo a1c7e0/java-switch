@@ -2,6 +2,7 @@
 #include "horizon_file_cursor.h"
 
 #include <errno.h>
+#include <sched.h>
 
 /* Keep the libnx monitor behind HotSpot's C bridge so libnx declarations do
  * not enter java.base C sources. These declarations match horizon_bridge.h. */
@@ -34,6 +35,8 @@ static js_horizon_monitor *get_cursor_monitor(void)
                 __atomic_store_n(&monitor_state, 2, __ATOMIC_RELEASE);
                 return created;
             }
+        } else {
+            sched_yield();
         }
     }
 }

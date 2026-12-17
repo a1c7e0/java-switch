@@ -45,6 +45,7 @@ bool os::start_debugging(char* buffer, int length) {
   errno = ENOTSUP; return false;
 }
 void os::wait_for_keypress_at_exit() {
+  if (!PauseAtExit) return;
   jio_fprintf(stderr, "Waiting for a character on stdin; homebrew hosts may not provide keyboard input\n");
   if (::getchar() == EOF) jio_fprintf(stderr, "Horizon stdin returned EOF; no keypress was observed\n");
 }

@@ -1,0 +1,35 @@
+name: Build and test java-switch
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    container:
+      image: devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+    steps:
+      - uses: actions/checkout@v4
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build baseline SDK, diagnostics, and run host tests
+        run: |
+          if [ -d /opt/devkitpro ]; then
+            export DEVKITPRO=/opt/devkitpro
+          fi
+          bash scripts/build-all.sh
+      - name: Verify package artifacts
+        run: python3 scripts/verify-package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: java-switch-baseline
+          path: |
+            dist/*.nro
+            dist/*.tar.gz
+            dist/*.zip
+            dist/manifest.json
+            dist/SHA256SUMS
+            build/*.log

@@ -28,7 +28,7 @@ build/ffi-test.elf: src/ffi_test.c src/ffi_horizon.c src/vmem_horizon.c src/hori
 dist/ffi-test.nro: build/ffi-test.elf | dist
 	$(DEVKITPRO)/tools/bin/nacptool --create ffi-test JavaSwitch 0.2.0 build/ffi-test.nacp
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=build/ffi-test.nacp --icon=$(DEVKITPRO)/libnx/default_icon.jpg
-build/java-test-host: scripts/build-minijvm.py src/java_vm.c src/java_host.c build/libminijvm.a
+build/java-test-host: scripts/build-minijvm.py src/java_vm.c src/java_host.c src/minijvm_compat.h build/libminijvm.a
 	python3 scripts/build-minijvm.py --host
 build/minijvm_rt.jar build/diagnostic-tests.jar build/dependency.jar &: scripts/build-java-tests.py patches/minijvm-java8-fs.patch patches/minijvm-java8-fs.patch.sha256 tests/java/DiagnosticSmoke.java tests/java/JarDependency.java | build
 	python3 scripts/build-java-tests.py

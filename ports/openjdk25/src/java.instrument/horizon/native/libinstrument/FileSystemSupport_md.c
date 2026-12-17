@@ -100,18 +100,62 @@ char *resolve(const char *parent, const char *child) {
     return result;
 }
 
+static int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static char *decode_uri_escapes(const char *path) {
+    size_t length = strlen(path);
+    char *decoded = (char *)malloc(length + 1);
+    if (decoded == NULL) return NULL;
+    size_t out = 0;
+    for (size_t i = 0; i < length; i++) {
+        if (path[i] == '%' && i + 2 < length) {
+            int hi = hex_digit(path[i + 1]);
+            int lo = hex_digit(path[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                unsigned char value = (unsigned char)((hi << 4) | lo);
+                if (value == 0) {
+                    free(decoded);
+                    return NULL;
+                }
+                decoded[out++] = (char)value;
+                i += 2;
+                continue;
+            }
+        }
+        decoded[out++] = path[i];
+    }
+    decoded[out] = '\0';
+    return decoded;
+}
+
 char *fromURIPath(const char *path) {
     if (path == NULL) return NULL;
-    size_t length = strlen(path);
+    char *decoded_buf = NULL;
+    const char *working = path;
+    if (strchr(path, '%') != NULL) {
+        decoded_buf = decode_uri_escapes(path);
+        if (decoded_buf == NULL) return NULL;
+        working = decoded_buf;
+    }
+    size_t length = strlen(working);
     size_t start = 0;
-    if (length > 2 && path[0] == slash && deviceRootLength(path + 1) > 0)
+    if (length > 2 && working[0] == slash && deviceRootLength(working + 1) > 0)
         start = 1;
-    const char *converted = path + start;
+    const char *converted = working + start;
     size_t converted_length = length - start;
     size_t root = deviceRootLength(converted);
     if (root == 0 && converted_length > 0 && converted[0] == slash) root = 1;
     while (converted_length > root && converted[converted_length - 1] == slash)
         converted_length--;
-    if (start == 0 && converted_length == length) return (char *)path;
-    return copy_string(converted, converted_length);
+    if (start == 0 && converted_length == length) {
+        return decoded_buf != NULL ? decoded_buf : (char *)path;
+    }
+    char *result = copy_string(converted, converted_length);
+    free(decoded_buf);
+    return result;
 }

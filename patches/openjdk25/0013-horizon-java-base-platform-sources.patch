@@ -1,31 +1,31 @@
 --- a/make/common/Modules.gmk
 +++ b/make/common/Modules.gmk
-@@ -82,6 +82,10 @@
- SRC_SUBDIRS += $(OPENJDK_TARGET_OS)/classes
+@@ -83,6 +83,10 @@
  ifneq ($(OPENJDK_TARGET_OS), $(OPENJDK_TARGET_OS_TYPE))
    SRC_SUBDIRS += $(OPENJDK_TARGET_OS_TYPE)/classes
-+endif
+ endif
 +# Modified 2026-11-02: Horizon reuses common Unix Java classes where applicable.
 +ifeq ($(OPENJDK_TARGET_OS), horizon)
 +  SRC_SUBDIRS += unix/classes
- endif
++endif
  SRC_SUBDIRS += share/classes
  
+ SPEC_SUBDIRS += share/specs
 --- a/make/modules/java.base/Java.gmk
 +++ b/make/modules/java.base/Java.gmk
-@@ -24,6 +24,12 @@
- #
+@@ -25,6 +25,12 @@
  
  ################################################################################
-+
+ 
 +# Modified 2026-11-02: Horizon process creation fails explicitly instead of using
 +# the Unix fork/exec implementation.
 +ifeq ($(OPENJDK_TARGET_OS), horizon)
 +  EXCLUDE_FILES += $(TOPDIR)/src/java.base/unix/classes/java/lang/ProcessImpl.java
 +endif
- 
++
  # The base module should be built with all warnings enabled. When a
  # new warning is added to javac, it can be temporarily added to the
+ # disabled warnings list.
 --- a/src/java.base/share/classes/jdk/internal/util/OperatingSystem.java
 +++ b/src/java.base/share/classes/jdk/internal/util/OperatingSystem.java
 @@ -81,6 +81,10 @@
@@ -41,13 +41,14 @@
      // The current OperatingSystem
 --- a/src/java.base/share/classes/sun/net/www/ParseUtil.java
 +++ b/src/java.base/share/classes/sun/net/www/ParseUtil.java
-@@ -170,0 +171,21 @@
-+
-+    /**
-+     * Decodes a local file URL path and restores the Horizon SD device root.
-+     * Horizon's URL encoding adds a leading slash to {@code sdmc:/}; newlib
-+     * devoptab requires the original device-root spelling. Remote authorities
-+     * retain their decoded path and are never mapped to the local SD device.
+@@ -170,6 +170,31 @@
+ 
+ 
+     /**
++     * Decodes a local file URL path and restores Horizon SD/ROM device roots.
++     * Horizon's URL encoding adds a leading slash to {@code sdmc:/} or
++     * {@code romfs:/}; newlib devoptab requires the original device-root spelling.
++     * Remote authorities retain their decoded path and are never mapped locally.
 +     */
 +    public static String decodeFileURLPath(URL url) {
 +        return decodeFileURLPath(url, url.getFile());
@@ -57,69 +58,104 @@
 +    public static String decodeFileURLPath(URL url, String path) {
 +        String decoded = decode(path);
 +        if (isLocalFileURL(url) &&
-+            jdk.internal.util.StaticProperty.osName().equals("Horizon") &&
-+            decoded.startsWith("/sdmc:/")) {
-+            return decoded.substring(1);
++            jdk.internal.util.StaticProperty.osName().equals("Horizon")) {
++            if (decoded.startsWith("/sdmc:/") || decoded.startsWith("/romfs:/")) {
++                return decoded.substring(1);
++            }
++            if (decoded.equals("/sdmc:") || decoded.equals("/romfs:")) {
++                return decoded.substring(1) + "/";
++            }
 +        }
 +        return decoded;
 +    }
-
++
++    /**
+      * Returns a new String constructed from the specified String by replacing
+      * the URL escape sequences and UTF8 encoding with the characters they
+      * represent.
 --- a/src/java.base/unix/classes/jdk/internal/loader/FileURLMapper.java
 +++ b/src/java.base/unix/classes/jdk/internal/loader/FileURLMapper.java
-@@ -64 +63,0 @@
+@@ -61,9 +61,8 @@
+         }
+         String host = url.getHost();
+         if (host == null || host.isEmpty() || "localhost".equalsIgnoreCase(host)) {
 -            path = url.getFile();
-@@ -66 +65 @@
+             try {
 -                path = ParseUtil.decode(path);
 +                path = ParseUtil.decodeFileURLPath(url);
-
+             } catch (IllegalArgumentException iae) {
+                 throw new IOException(iae);
+             }
 --- a/src/java.base/share/classes/jdk/internal/loader/URLClassPath.java
 +++ b/src/java.base/share/classes/jdk/internal/loader/URLClassPath.java
-@@ -907,3 +907,6 @@
+@@ -904,9 +904,12 @@
+          */
+         private FileLoader(URL url) throws IOException {
+             super(url);
 -            String path = url.getFile().replace('/', File.separatorChar);
--            try {
--                path = ParseUtil.decode(path);
 +            if (!ParseUtil.isLocalFileURL(url)) {
 +                throw new FileNotFoundException(url.toString());
 +            }
 +            String path;
-+            try {
+             try {
+-                path = ParseUtil.decode(path);
 +                path = ParseUtil.decodeFileURLPath(url).replace('/', File.separatorChar);
-
+             } catch (IllegalArgumentException iae) {
+                 throw new IOException(iae);
+             }
 --- a/src/java.base/share/classes/sun/net/www/protocol/jar/URLJarFile.java
 +++ b/src/java.base/share/classes/sun/net/www/protocol/jar/URLJarFile.java
-@@ -70 +70 @@
+@@ -67,7 +67,7 @@
+ 
+     private URLJarFile(URL url, URLJarFileCloseController closeController, Runtime.Version version)
+             throws IOException {
 -        super(new File(ParseUtil.decode(url.getFile())), true, ZipFile.OPEN_READ, version);
 +        super(new File(ParseUtil.decodeFileURLPath(url)), true, ZipFile.OPEN_READ, version);
-
+         this.closeController = closeController;
+     }
+ 
 --- a/src/java.base/unix/classes/sun/net/www/protocol/file/Handler.java
 +++ b/src/java.base/unix/classes/sun/net/www/protocol/file/Handler.java
-@@ -68 +68 @@
+@@ -65,7 +65,7 @@
+            throws IOException {
+         String host = u.getHost();
+         if (ParseUtil.isLocalFileURL(u)) {
 -            File file = new File(ParseUtil.decode(u.getPath()));
 +            File file = new File(ParseUtil.decodeFileURLPath(u, u.getPath()));
-
+             return createFileURLConnection(u, file);
+         }
+ 
 --- a/src/java.base/unix/classes/java/io/UnixFileSystem.java
 +++ b/src/java.base/unix/classes/java/io/UnixFileSystem.java
-@@ -27,8 +27,19 @@
+@@ -27,8 +27,27 @@
  
  import java.util.Properties;
  import jdk.internal.util.StaticProperty;
 +import jdk.internal.util.OperatingSystem;
  
  final class UnixFileSystem extends FileSystem {
-+    // Modified 2026-11-02: Preserve the Horizon SD card device root in java.io.File.
++    // Modified 2026-11-02: Preserve Horizon device roots in java.io.File.
 +    private static final String HORIZON_ROOT = "sdmc:/";
++    private static final String HORIZON_ROMFS_ROOT = "romfs:/";
 +
 +    private static boolean isHorizon() {
 +        return OperatingSystem.current() == OperatingSystem.HORIZON;
 +    }
 +
++    private static int horizonRootLength(String path) {
++        if (!isHorizon()) return 0;
++        if (path.startsWith(HORIZON_ROOT)) return HORIZON_ROOT.length();
++        if (path.startsWith(HORIZON_ROMFS_ROOT)) return HORIZON_ROMFS_ROOT.length();
++        return 0;
++    }
++
 +    private static boolean isHorizonRooted(String path) {
-+        return isHorizon() && path.startsWith(HORIZON_ROOT);
++        return horizonRootLength(path) != 0;
 +    }
      private final char slash;
      private final char colon;
      private final String userDir;
-@@ -76,7 +87,7 @@
+@@ -76,7 +95,7 @@
  
          StringBuilder sb = new StringBuilder(n);
          if (off > 0) sb.append(pathname, 0, off);
@@ -128,42 +164,47 @@
          for (int i = off; i < n; i++) {
              char c = pathname.charAt(i);
              if ((prevChar == '/') && (c == '/')) continue;
-@@ -93,16 +104,21 @@
+@@ -91,18 +110,25 @@
+        This way we iterate through the whole pathname string only once. */
+     @Override
      public String normalize(String pathname) {
++        int rootLen = horizonRootLength(pathname);
          int doubleSlash = pathname.indexOf("//");
          if (doubleSlash >= 0) {
 -            return normalize(pathname, doubleSlash);
-+            return normalize(pathname, isHorizonRooted(pathname)
-+                    ? Math.max(doubleSlash, HORIZON_ROOT.length()) : doubleSlash);
++            return normalize(pathname, rootLen != 0
++                    ? Math.max(doubleSlash, rootLen) : doubleSlash);
          }
          if (pathname.endsWith("/")) {
 -            return normalize(pathname, pathname.length() - 1);
-+            return normalize(pathname, isHorizonRooted(pathname)
-+                    ? HORIZON_ROOT.length() : pathname.length() - 1);
++            return normalize(pathname, rootLen != 0
++                    ? rootLen : pathname.length() - 1);
          }
          return pathname;
      }
  
      @Override
      public int prefixLength(String pathname) {
-+        if (isHorizonRooted(pathname)) {
-+            return HORIZON_ROOT.length();
++        int rootLen = horizonRootLength(pathname);
++        if (rootLen != 0) {
++            return rootLen;
 +        }
          return pathname.startsWith("/") ? 1 : 0;
      }
  
-@@ -117,6 +133,10 @@
+@@ -117,6 +143,11 @@
      @Override
      public String resolve(String parent, String child) {
          if (child.isEmpty()) return parent;
 +        if (isHorizonRooted(child)) return child;
-+        if (isHorizon() && parent.startsWith(HORIZON_ROOT) && child.charAt(0) == '/') {
-+            return "sdmc:" + child;
++        if (isHorizon() && child.charAt(0) == '/') {
++            if (parent.startsWith(HORIZON_ROOT)) return "sdmc:" + child;
++            if (parent.startsWith(HORIZON_ROMFS_ROOT)) return "romfs:" + child;
 +        }
          if (child.charAt(0) == '/') {
              if (parent.equals("/")) return child;
              return trimSeparator(parent + child);
-@@ -127,7 +147,7 @@
+@@ -127,12 +158,25 @@
  
      @Override
      public String getDefaultParent() {
@@ -172,7 +213,25 @@
      }
  
      @Override
-@@ -260,7 +280,8 @@
+     public String fromURIPath(String path) {
+         String p = path;
++        if (isHorizon()) {
++            if (p.startsWith("/sdmc:/") || p.startsWith("/romfs:/")) {
++                p = p.substring(1);
++            } else if (p.equals("/sdmc:") || p.equals("/romfs:")) {
++                return p.substring(1) + "/";
++            }
++            int rootLen = horizonRootLength(p);
++            int minLen = rootLen != 0 ? rootLen : 1;
++            if (p.endsWith("/") && (p.length() > minLen)) {
++                p = p.substring(0, p.length() - 1);
++            }
++            return p;
++        }
+         if (p.endsWith("/") && (p.length() > 1)) {
+             // "/foo/" --> "/foo", but "/" --> "/"
+             p = p.substring(0, p.length() - 1);
+@@ -260,7 +304,8 @@
  
      @Override
      public File[] listRoots() {
@@ -289,12 +348,18 @@
      private static final JavaLangAccess JLA = SharedSecrets.getJavaLangAccess();
  
      private final UnixFileSystem fs;
-@@ -80,17 +119,24 @@
+@@ -80,17 +119,30 @@
      // package-private
      // removes redundant slashes and check input for invalid characters
      static String normalizeAndCheck(String input) {
 +        if (HORIZON && input.startsWith("/")) {
-+            input = "sdmc:" + input;
++            if (input.startsWith("/sdmc:/")) {
++                input = input.substring(1);
++            } else if (input.equals("/sdmc:")) {
++                input = "sdmc:/";
++            } else {
++                input = "sdmc:" + input;
++            }
 +        }
          int n = input.length();
 +        int rootLength = HORIZON && input.startsWith("sdmc:/") ? HORIZON_ROOT.length : 0;
@@ -316,7 +381,7 @@
          }
          return input;
      }
-@@ -110,7 +156,7 @@
+@@ -110,7 +162,7 @@
          StringBuilder sb = new StringBuilder(input.length());
          if (off > 0)
              sb.append(input, 0, off);
@@ -325,7 +390,7 @@
          for (int i=off; i < n; i++) {
              char c = input.charAt(i);
              if ((c == '/') && (prevChar == '/'))
-@@ -190,6 +236,7 @@
+@@ -190,6 +242,7 @@
                  // empty path has one name
                  count = 1;
              } else {
@@ -333,7 +398,7 @@
                  while (index < path.length) {
                      byte c = path[index++];
                      if (c != '/') {
-@@ -203,7 +250,7 @@
+@@ -203,7 +256,7 @@
              // populate offsets
              int[] result = new int[count];
              count = 0;
@@ -342,18 +407,17 @@
              while (index < path.length) {
                  byte c = path[index];
                  if (c == '/') {
-@@ -253,11 +300,14 @@
+@@ -253,11 +306,14 @@
  
      @Override
      public UnixPath getRoot() {
+-        if (path.length > 0 && path[0] == '/') {
 +        if (isHorizonDevicePath(path)) {
-+            return getFileSystem().rootDirectory();
-+        }
-         if (path.length > 0 && path[0] == '/') {
--            return getFileSystem().rootDirectory();
+             return getFileSystem().rootDirectory();
 -        } else {
 -            return null;
--        }
+         }
++        if (path.length > 0 && path[0] == '/') {
 +            return HORIZON ? new UnixPath(getFileSystem(), "/")
 +                           : getFileSystem().rootDirectory();
 +        }
@@ -361,7 +425,7 @@
      }
  
      @Override
-@@ -271,7 +321,7 @@
+@@ -271,7 +327,7 @@
              return null;
  
          // one name element and no root component
@@ -370,7 +434,7 @@
              return this;
  
          int lastOffset = offsets[count-1];
-@@ -290,8 +340,11 @@
+@@ -290,8 +346,11 @@
              // no elements so no parent
              return null;
          }
@@ -383,7 +447,7 @@
              // parent is root only (may be null)
              return getRoot();
          }
-@@ -359,7 +412,7 @@
+@@ -359,7 +418,7 @@
  
      @Override
      public boolean isAbsolute() {
@@ -392,7 +456,7 @@
      }
  
      // Resolve child against given base
-@@ -368,13 +421,17 @@
+@@ -368,13 +427,17 @@
          int childLength = child.length;
          if (childLength == 0)
              return base;
@@ -411,7 +475,7 @@
          } else {
              result = new byte[baseLength + 1 + childLength];
              System.arraycopy(base, 0, result, 0, baseLength);
-@@ -387,7 +444,7 @@
+@@ -387,7 +450,7 @@
      @Override
      public UnixPath resolve(Path obj) {
          byte[] other = toUnixPath(obj).path;
@@ -420,7 +484,7 @@
              return ((UnixPath)obj);
          byte[] result = resolve(path, other);
          return new UnixPath(getFileSystem(), result);
-@@ -410,7 +467,7 @@
+@@ -410,7 +473,7 @@
             for (int i = 0; i < count; i++) {
                 byte[] b = children[i];
                 if (b.length > 0) {
@@ -429,7 +493,7 @@
                         start = i + 1;
                         resultLength = b.length;
                     } else {
-@@ -426,7 +483,8 @@
+@@ -426,7 +489,8 @@
         // absolute path, then if at least one child is non-empty and
         // the base consists only of a '/', then decrement resultLength to
         // account for an extra '/' added in the resultLength computation.
@@ -439,7 +503,7 @@
             resultLength--;
  
         // Allocate the result array and return if empty.
-@@ -483,6 +541,8 @@
+@@ -483,6 +547,8 @@
          // can only relativize paths of the same type
          if (this.isAbsolute() != child.isAbsolute())
              throw new IllegalArgumentException("'other' is different type of Path");
@@ -448,7 +512,7 @@
  
          // this path is the empty path
          if (this.isEmpty())
-@@ -661,9 +721,8 @@
+@@ -661,9 +727,8 @@
          }
  
          // compute length of result
@@ -460,7 +524,7 @@
  
          for (int i=0; i<count; i++) {
              if (!ignore[i])
-@@ -673,8 +732,12 @@
+@@ -673,8 +738,12 @@
  
          // copy names into result
          int pos = 0;
@@ -474,7 +538,7 @@
          for (int i=0; i<count; i++) {
              if (!ignore[i]) {
                  System.arraycopy(path, offsets[i], result, pos, size[i]);
-@@ -693,6 +756,11 @@
+@@ -693,6 +762,11 @@
              return false;
          UnixPath that = (UnixPath)other;
  
@@ -486,16 +550,16 @@
          // other path is longer
          if (that.path.length > path.length)
              return false;
-@@ -757,6 +825,8 @@
- 
+@@ -758,6 +832,8 @@
          // other path is absolute so this path must be absolute
          if (that.isAbsolute() && !this.isAbsolute())
-+            return false;
-+        if (that.isAbsolute() && !this.getRoot().equals(that.getRoot()))
              return false;
++        if (that.isAbsolute() && !this.getRoot().equals(that.getRoot()))
++            return false;
  
          int thisOffsetCount = getNameCount();
-@@ -772,7 +842,7 @@
+         int thatOffsetCount = that.getNameCount();
+@@ -772,7 +848,7 @@
                      return true;
                  int expectedLen = thisLen;
                  if (this.isAbsolute() && !that.isAbsolute())
@@ -506,36 +570,82 @@
              } else {
 --- a/src/java.base/unix/classes/sun/nio/fs/UnixUriUtils.java
 +++ b/src/java.base/unix/classes/sun/nio/fs/UnixUriUtils.java
-@@ -64,15 +64,25 @@
+@@ -59,7 +59,9 @@
+ 
+         // compatibility with java.io.File
+         if (!uri.toString().startsWith("file:///"))
+-            return new File(uri).toPath();
++            return UnixPath.isHorizon()
++                ? fs.getPath(new File(uri).getPath())
++                : new File(uri).toPath();
+ 
          // transformation use raw path
          String p = uri.getRawPath();
-         int len = p.length();
-+        boolean deviceRooted = UnixPath.isHorizon() && p.startsWith("/sdmc:/");
-+        boolean addDeviceRoot = UnixPath.isHorizon() && p.startsWith("/") && !deviceRooted;
-+        int pathOffset = deviceRooted ? 1 : 0;
+@@ -67,11 +69,12 @@
          if (len == 0)
              throw new IllegalArgumentException("URI path component is empty");
  
-         // transform escaped octets and unescaped characters to bytes
+-        // transform escaped octets and unescaped characters to bytes
 -        if (p.endsWith("/") && len > 1)
-+        if (p.endsWith("/") && len > pathOffset + (deviceRooted ? 6 : 1))
++        // transform escaped octets and unescaped characters to bytes before
++        // checking Horizon device prefixes such as /sdmc%3A/
++        if (!UnixPath.isHorizon() && p.endsWith("/") && len > 1)
              len--;
 -        byte[] result = new byte[len];
-+        byte[] result = new byte[len - pathOffset + (addDeviceRoot ? 5 : 0)];
-         int rlen = 0;
--        int pos = 0;
-+        if (addDeviceRoot) {
-+            result[rlen++] = 's';
-+            result[rlen++] = 'd';
-+            result[rlen++] = 'm';
-+            result[rlen++] = 'c';
-+            result[rlen++] = ':';
-+        }
-+        int pos = pathOffset;
+-        int rlen = 0;
++        byte[] decoded = new byte[len];
++        int dlen = 0;
+         int pos = 0;
          while (pos < len) {
              char c = p.charAt(pos++);
-             byte b;
-@@ -106,9 +116,10 @@
+@@ -88,14 +91,42 @@
+                     throw new IllegalArgumentException("Bad escape");
+                 b = (byte)c;
+             }
+-            if (b == '/' && rlen > 0 && result[rlen-1] == '/') {
++            if (b == '/' && dlen > 0 && decoded[dlen-1] == '/') {
+                 // skip redundant slashes
+                 continue;
+             }
+-            result[rlen++] = b;
++            decoded[dlen++] = b;
++        }
++        byte[] result;
++        if (UnixPath.isHorizon() && dlen > 0 && decoded[0] == '/') {
++            boolean exactDeviceBare = dlen == 6 &&
++                decoded[1] == 's' && decoded[2] == 'd' && decoded[3] == 'm' &&
++                decoded[4] == 'c' && decoded[5] == ':';
++            boolean deviceRooted = dlen >= 7 &&
++                decoded[1] == 's' && decoded[2] == 'd' && decoded[3] == 'm' &&
++                decoded[4] == 'c' && decoded[5] == ':' && decoded[6] == '/';
++            if (exactDeviceBare) {
++                result = new byte[] { 's', 'd', 'm', 'c', ':', '/' };
++            } else if (deviceRooted) {
++                int end = dlen;
++                if (end > 7 && decoded[end - 1] == '/')
++                    end--;
++                result = Arrays.copyOfRange(decoded, 1, end);
++            } else {
++                int end = dlen;
++                if (end > 1 && decoded[end - 1] == '/')
++                    end--;
++                result = new byte[5 + end];
++                result[0] = 's';
++                result[1] = 'd';
++                result[2] = 'm';
++                result[3] = 'c';
++                result[4] = ':';
++                System.arraycopy(decoded, 0, result, 5, end);
++            }
++        } else {
++            result = (dlen != decoded.length) ? Arrays.copyOf(decoded, dlen) : decoded;
+         }
+-        if (rlen != result.length)
+-            result = Arrays.copyOf(result, rlen);
+ 
+         return new UnixPath(fs, result);
+     }
+@@ -106,9 +137,10 @@
      static URI toUri(UnixPath up) {
          byte[] path = up.toAbsolutePath().asByteArray();
          StringBuilder sb = new StringBuilder("file:///");

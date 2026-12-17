@@ -23,8 +23,10 @@ if [[ ! -f "$DEVKITPRO/libnx/lib/libnx.a" ]]; then
 fi
 python3 scripts/bootstrap-deps.py
 python3 scripts/bootstrap-openjdk-tools.py
+JOBS="${JOBS:-$(nproc)}"
+export JOBS
 mkdir -p build
-make -j2 all 2>&1 | tee build/cross-build.log
+make -j"${JOBS}" all 2>&1 | tee build/cross-build.log
 make host-test 2>&1 | tee build/host-tests.log
 
 configure=configure

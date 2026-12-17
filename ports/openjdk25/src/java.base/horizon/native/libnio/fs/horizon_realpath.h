@@ -10,25 +10,35 @@
 #include <sys/stat.h>
 #include <stdlib.h>
 
+/* Match Horizon devoptab volume roots such as "sdmc:/" or "romfs:/". */
+static inline size_t horizon_device_root_length(const char *path) {
+    if (path == NULL || path[0] == '\0' || path[0] == '/') return 0;
+    for (size_t i = 0; path[i] != '\0' && path[i] != '/'; ++i) {
+        if (path[i] == ':') {
+            return (i > 0 && i <= 31 && path[i + 1] == '/') ? i + 2 : 0;
+        }
+    }
+    return 0;
+}
+
 /* Newlib's realpath may return a host-style path without the devoptab root,
  * or fail while canonicalizing a valid device path. Horizon storage exposes
  * no POSIX symlink API, so after stat confirms that the original device path
- * exists, lexical canonicalization preserves the sdmc volume and resolves
+ * exists, lexical canonicalization preserves the device volume and resolves
  * dot segments. Missing paths remain errors, so classpath URL creation still
  * drops a path that does not exist. */
 static inline int horizon_realpath(const char *path, char *resolved,
                                    size_t capacity) {
-    static const char root[] = "sdmc:/";
-    const size_t root_length = sizeof(root) - 1;
     if (path == NULL || resolved == NULL || capacity == 0) {
         errno = EINVAL;
         return -1;
     }
     char native[PATH_MAX + 1];
     char *native_result = realpath(path, native);
-    int device_path = strncmp(path, root, root_length) == 0;
+    const size_t root_length = horizon_device_root_length(path);
+    int device_path = root_length != 0;
     if (!device_path || (native_result != NULL &&
-                        strncmp(native_result, root, root_length) == 0)) {
+                        strncmp(native_result, path, root_length) == 0)) {
         if (native_result == NULL) return -1;
         size_t length = strlen(native_result);
         if (length >= capacity) { errno = ENAMETOOLONG; return -1; }
@@ -39,12 +49,11 @@ static inline int horizon_realpath(const char *path, char *resolved,
     struct stat attributes;
     if (stat(path, &attributes) != 0) return -1;
 
-    size_t input_length = strlen(path);
-    if (input_length >= capacity || root_length >= capacity) {
+    if (root_length >= capacity) {
         errno = ENAMETOOLONG;
         return -1;
     }
-    memcpy(resolved, root, root_length);
+    memcpy(resolved, path, root_length);
     size_t output_length = root_length;
     const char *cursor = path + root_length;
     while (*cursor != '\0') {

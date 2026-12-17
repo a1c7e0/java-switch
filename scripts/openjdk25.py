@@ -681,7 +681,7 @@ def work():
         targets = [target, 'java.base-copy', 'java.base-gendata'] if args.action == 'java-base' else [target]
         # Direct javac avoids a detached compiler server surviving a cloud
         # pause or failing to publish its port file on a new module build.
-        result = run(['make', 'CONF_CHECK=auto', 'JOBS=2', 'ENABLE_JAVAC_SERVER=false',
+        result = run(['make', 'CONF_CHECK=auto', f'JOBS={os.environ.get("JOBS") or (os.cpu_count() or 2)}', 'ENABLE_JAVAC_SERVER=false',
                       *([] if java else ['-k']),
                       *targets], env, args.action + '.log')
         if result == 0 and args.action == 'native-base':
@@ -722,7 +722,7 @@ def work():
         return result
     if args.action == 'java-minecraft':
         targets = [module + '-java' for module in MINECRAFT_JAVA_MODULES]
-        result = run(['make', 'CONF_CHECK=auto', 'JOBS=2', 'ENABLE_JAVAC_SERVER=false',
+        result = run(['make', 'CONF_CHECK=auto', f'JOBS={os.environ.get("JOBS") or (os.cpu_count() or 2)}', 'ENABLE_JAVAC_SERVER=false',
                       *targets], env, 'java-minecraft.log')
         if result == 0:
             for module_name in MINECRAFT_JAVA_MODULES:
@@ -744,7 +744,7 @@ def work():
                 (ROOT / proof_name).write_text(json.dumps(proof, indent=2) + '\n')
         return result
     if args.action == 'native-management':
-        result = run(['make', 'CONF_CHECK=auto', 'JOBS=2', 'ENABLE_JAVAC_SERVER=false',
+        result = run(['make', 'CONF_CHECK=auto', f'JOBS={os.environ.get("JOBS") or (os.cpu_count() or 2)}', 'ENABLE_JAVAC_SERVER=false',
                       'java.management-static-libs'], env, 'native-management.log')
         if result == 0:
             path = BUILD / 'support/native/java.management/libmanagement/static/libmanagement.a'
@@ -764,7 +764,7 @@ def work():
         if args.action == 'build-minecraft' and 'management' not in jvm_features():
             raise RuntimeError('Configure with `configure-minecraft` before building the Minecraft VM')
         log_name = 'build-minecraft.log' if args.action == 'build-minecraft' else 'build.log'
-        result = run(['make', 'CONF_CHECK=auto', 'JOBS=2', 'ENABLE_JAVAC_SERVER=false', 'hotspot-zero-static-libs'], env, log_name)
+        result = run(['make', 'CONF_CHECK=auto', f'JOBS={os.environ.get("JOBS") or (os.cpu_count() or 2)}', 'ENABLE_JAVAC_SERVER=false', 'hotspot-zero-static-libs'], env, log_name)
         if result == 0:
             archive = BUILD / 'hotspot/variant-zero/libjvm/objs/static/libjvm.a'
             members = subprocess.check_output([str(dk / 'devkitA64/bin/aarch64-none-elf-ar'),

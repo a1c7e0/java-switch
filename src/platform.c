@@ -155,10 +155,16 @@ void sc_mkdirs(const char *path) {
     char tmp[768];
     if (strlen(path) >= sizeof(tmp)) return;
     strcpy(tmp, path);
-    for (char *p=tmp+1; *p; ++p) if (*p=='/') {
-        *p=0; mkdir(tmp,0777); *p='/';
+    char *start = tmp + 1;
+    char *colon = strchr(tmp, ':');
+    char *first_slash = strchr(tmp, '/');
+    if (colon != NULL && first_slash != NULL && colon + 1 == first_slash) {
+        start = first_slash + 1;
     }
-    mkdir(tmp,0777);
+    for (char *p = start; *p; ++p) if (*p == '/') {
+        *p = 0; mkdir(tmp, 0777); *p = '/';
+    }
+    mkdir(tmp, 0777);
 }
 void sc_log(const char *format, ...) {
     va_list args;

@@ -55,6 +55,14 @@ int main(void) {
     if (!expect_string(fromURIPath("/sdmc:/mods/agent.jar/"),
                        "sdmc:/mods/agent.jar", NULL)) return 20;
     if (!expect_string(fromURIPath("/sdmc:/"), "sdmc:/", NULL)) return 21;
+    if (!expect_string(fromURIPath("/sdmc%3A/mods/agent.jar"),
+                       "sdmc:/mods/agent.jar", NULL)) return 32;
+    if (!expect_string(fromURIPath("/sdmc%3a/mods/agent%20one.jar/"),
+                       "sdmc:/mods/agent one.jar", NULL)) return 33;
+    if (!expect_string(fromURIPath("/romfs%3a/boot.jar/"),
+                       "romfs:/boot.jar", NULL)) return 34;
+    if (!expect_string(fromURIPath("/sdmc%3A/"), "sdmc:/", NULL)) return 35;
+    if (fromURIPath("/sdmc%00/agent.jar") != NULL) return 36;
     if (!expect_string(fromURIPath("/agent.jar/"), "/agent.jar", NULL)) return 22;
     const char *uri_path = "agent.jar";
     if (fromURIPath(uri_path) != uri_path) return 23;

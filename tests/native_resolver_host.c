@@ -1,5 +1,6 @@
 #include "javaswitch/native_resolver.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +29,20 @@ static uintptr_t test_resolve(const char *module, const char *symbol, void *cont
 static int check_call(uintptr_t address) {
     int (*function)(int, int) = (int (*)(int, int))address;
     return function(19, 23) == 42;
+}
+
+static void *concurrent_lookup_worker(void *opaque) {
+    int *ok = (int *)opaque;
+    for (int i = 0; i < 10000; ++i) {
+        uintptr_t addr = 0;
+        if (js_native_symbol_lookup("test-native", "native_add", &addr) != JS_OK ||
+            addr == 0 || !check_call(addr)) {
+            *ok = 0;
+            return NULL;
+        }
+    }
+    *ok = 1;
+    return NULL;
 }
 
 int main(void) {
@@ -78,6 +93,16 @@ int main(void) {
     if (js_native_resolver_install(&resolver) != JS_INCOMPATIBLE) return 17;
     if (js_native_symbol_lookup("test-native", "native_add", &address) != JS_OK ||
         !check_call(address)) return 18;
+
+    pthread_t threads[4];
+    int thread_ok[4] = {0};
+    for (int i = 0; i < 4; ++i) {
+        if (pthread_create(&threads[i], NULL, concurrent_lookup_worker, &thread_ok[i]) != 0)
+            return 19;
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (pthread_join(threads[i], NULL) != 0 || !thread_ok[i]) return 20;
+    }
 
     puts("native resolver host test passed");
     return 0;

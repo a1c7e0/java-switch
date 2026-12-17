@@ -78,6 +78,32 @@ public final class HorizonUnixPathHostTest {
         equal(provider.getPath(URI.create("file:///alpha/beta")).toString(),
                 "sdmc:/alpha/beta", "generic file URI maps to Horizon device root");
         equal(fs.getPath("/alpha").toString(), "sdmc:/alpha", "slash root maps to device root");
+
+        // Regression tests for percent-encoded colons and leading-slash device paths.
+        equal(provider.getPath(URI.create("file:/sdmc%3A/switch/mc-runtime/tests/app.jar")).toString(),
+                "sdmc:/switch/mc-runtime/tests/app.jar", "single-slash percent-encoded sdmc URI");
+        equal(provider.getPath(URI.create("file:/sdmc%3a/switch/mc-runtime/tests/app.jar")).toString(),
+                "sdmc:/switch/mc-runtime/tests/app.jar", "lowercase percent-encoded sdmc URI");
+        equal(provider.getPath(URI.create("file:///sdmc%3A/switch/mc-runtime/tests/app.jar")).toString(),
+                "sdmc:/switch/mc-runtime/tests/app.jar", "triple-slash percent-encoded sdmc URI");
+        equal(provider.getPath(URI.create("file:/sdmc%3A/")).toString(),
+                "sdmc:/", "single-slash encoded sdmc root URI");
+        equal(provider.getPath(URI.create("file:///sdmc%3A/")).toString(),
+                "sdmc:/", "triple-slash encoded sdmc root URI");
+        equal(provider.getPath(URI.create("file:/sdmc%3A")).toString(),
+                "sdmc:/", "single-slash bare encoded sdmc URI");
+        equal(provider.getPath(URI.create("file:///sdmc%3A")).toString(),
+                "sdmc:/", "triple-slash bare encoded sdmc URI");
+        equal(fs.getPath("/sdmc:/alpha/beta").toString(),
+                "sdmc:/alpha/beta", "leading-slash device path must not double-prefix");
+        equal(new File(URI.create("file:/sdmc%3A/alpha/beta/")).getPath(),
+                "sdmc:/alpha/beta", "java.io.File(URI) strips leading slash on sdmc");
+        equal(new File(URI.create("file:/romfs%3A/data/test.txt")).getPath(),
+                "romfs:/data/test.txt", "java.io.File(URI) strips leading slash on romfs");
+        equal(new File(URI.create("file:/sdmc%3A/")).getPath(),
+                "sdmc:/", "java.io.File(URI) preserves sdmc root");
+        equal(new File(URI.create("file:/romfs%3A")).getPath(),
+                "romfs:/", "java.io.File(URI) normalizes bare romfs root");
         System.out.println("Horizon UnixPath host test: PASS");
     }
 }

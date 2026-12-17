@@ -24,7 +24,9 @@ fi
 "${host_jdk}/bin/javac" --patch-module java.base="$(dirname "${patched_mapper}"):$(dirname "${patched_classpath}"):$(dirname "${patched_parseutil}"):$(dirname "${patched_jarfile}"):$(dirname "${patched_file_handler}")" \
     -d "${tmp}/patched-java-base" "${patched_mapper}" "${patched_classpath}" \
     "${patched_parseutil}" "${patched_jarfile}" "${patched_file_handler}"
-"${host_jdk}/bin/javac" -Xlint:all -Werror -d "${tmp}/classes" \
+"${host_jdk}/bin/javac" --patch-module java.base="${tmp}/patched-java-base" \
+    --add-exports java.base/sun.net.www=ALL-UNNAMED \
+    -Xlint:all -Werror -d "${tmp}/classes" \
     "${repo_root}/ports/openjdk25/tests/java_paths/HelloClasspathPayload.java" \
     "${repo_root}/ports/openjdk25/tests/java_paths/SdmcClasspathPayload.java" \
     "${repo_root}/ports/openjdk25/tests/java_paths/SdmcClasspathHostTest.java"
@@ -36,8 +38,10 @@ printf 'resource-through-device-path\n' > "${device_test_dir}/classes/payload.tx
     -C "${tmp}/classes" HelloClasspathPayload.class \
     -C "${device_test_dir}/classes" payload.txt
 cd "${tmp}/cwd"
-"${host_jdk}/bin/java" -Dos.name=Horizon -cp "${tmp}/classes" \
+"${host_jdk}/bin/java" --add-exports java.base/sun.net.www=ALL-UNNAMED \
+    -Dos.name=Horizon -cp "${tmp}/classes" \
     SdmcClasspathHostTest expect-cnfe
 "${host_jdk}/bin/java" --patch-module java.base="${tmp}/patched-java-base" \
+    --add-exports java.base/sun.net.www=ALL-UNNAMED \
     -Dos.name=Horizon -cp "${tmp}/classes" SdmcClasspathHostTest \
     "${device_test_dir}/payload.jar"

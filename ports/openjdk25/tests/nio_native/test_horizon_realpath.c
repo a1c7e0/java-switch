@@ -64,6 +64,20 @@ int main(void) {
                             sizeof(resolved)) == -1);
     assert(errno == ENOENT);
 
+    /* Non-sdmc devoptab roots (e.g. romfs:/) and paths whose raw input length
+     * exceeds capacity while their normalized output fits must succeed. */
+    realpath_mode = 0;
+    stat_mode = 1;
+    assert(horizon_realpath("romfs:/switch/./cache/../app.romfs",
+                            resolved, sizeof(resolved)) == 0);
+    assert(strcmp(resolved, "romfs:/switch/app.romfs") == 0);
+
+    char small[32];
+    const char *long_with_dots = "sdmc:/./././././././././././././a/b";
+    assert(strlen(long_with_dots) > sizeof(small));
+    assert(horizon_realpath(long_with_dots, small, sizeof(small)) == 0);
+    assert(strcmp(small, "sdmc:/a/b") == 0);
+
     puts("Horizon NIO realpath device-root fallback: HOST-PASSED; Switch NOT TESTED");
     return 0;
 }

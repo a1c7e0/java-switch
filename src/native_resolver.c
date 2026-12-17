@@ -24,6 +24,12 @@ static void unlock_resolver(void) {
 }
 
 static int resolver_snapshot(JsNativeResolver *snapshot) {
+    unsigned fast_state = atomic_load_explicit(&resolver_state, memory_order_acquire);
+    if ((fast_state & (RESOLVER_INSTALLED | RESOLVER_SEALED)) ==
+        (RESOLVER_INSTALLED | RESOLVER_SEALED)) {
+        *snapshot = installed_resolver;
+        return 1;
+    }
     int installed;
     lock_resolver();
     installed = (atomic_load_explicit(&resolver_state, memory_order_relaxed) &

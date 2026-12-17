@@ -46,4 +46,10 @@ common=(-std=c11 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -We
   "$test_dir/test_timezone.c" -o "$temp/test_timezone"
 "$temp/test_timezone"
 
+mkdir -p "$temp/rename_work"
+"${CC:-cc}" -std=c11 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror \
+  -I"$overlay/libjava" \
+  "$test_dir/test_rename_replace.c" -o "$temp/test_rename_replace"
+"$temp/test_rename_replace" "$temp/rename_work"
+
 echo 'Horizon java.io native host tests: PASS'

@@ -85,6 +85,20 @@ public final class SdmcClasspathHostTest {
                 }
             }
         }
+        String[] cases = {
+            "file:/sdmc%3A/test.jar", "sdmc:/test.jar",
+            "file:/romfs:/data/test.txt", "romfs:/data/test.txt",
+            "file:/sdmc:", "sdmc:/",
+            "file:/romfs:", "romfs:/",
+            "file://example.invalid/sdmc:/test.jar", "/sdmc:/test.jar"
+        };
+        for (int i = 0; i < cases.length; i += 2) {
+            URL probe = URI.create(cases[i]).toURL();
+            String actual = sun.net.www.ParseUtil.decodeFileURLPath(probe);
+            if (!cases[i + 1].equals(actual)) {
+                throw new AssertionError("ParseUtil.decodeFileURLPath(" + cases[i] + ") expected " + cases[i + 1] + ", got " + actual);
+            }
+        }
         System.out.println("Maintained Horizon URLClassPath loaded encoded device JAR and directory classes; JAR and file URL resource streams passed; localhost/Unix paths passed; remote URLs and missing resource stayed absent; Switch NOT TESTED");
     }
 

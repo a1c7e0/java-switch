@@ -21,6 +21,7 @@
 #include "horizon_stat_snapshot.h"
 #include "horizon_file_cursor.h"
 #include "horizon_realpath.h"
+#include "horizon_rename_replace.h"
 
 static jfieldID attrs_st_mode;
 static jfieldID attrs_st_ino;
@@ -255,7 +256,7 @@ JNIEXPORT void JNICALL
 Java_sun_nio_fs_UnixNativeDispatcher_rename0(JNIEnv *env, jclass cls,
                                              jlong from, jlong to) {
     (void)cls;
-    if (rename(jlong_to_ptr(from), jlong_to_ptr(to)) < 0)
+    if (horizon_rename_replace(jlong_to_ptr(from), jlong_to_ptr(to)) < 0)
         throw_unix_exception(env, errno);
 }
 

@@ -47,6 +47,7 @@
 #include "jdk_util.h"
 #include "io_util.h"
 #include "io_util_md.h"
+#include "horizon_rename_replace.h"
 #include "java_io_FileSystem.h"
 #include "java_io_UnixFileSystem.h"
 
@@ -380,7 +381,7 @@ Java_java_io_UnixFileSystem_rename0(JNIEnv *env, jobject this,
 
     WITH_FIELD_PLATFORM_STRING(env, from, ids.path, fromPath) {
         WITH_FIELD_PLATFORM_STRING(env, to, ids.path, toPath) {
-            if (rename(fromPath, toPath) == 0) {
+            if (horizon_rename_replace(fromPath, toPath) == 0) {
                 rv = JNI_TRUE;
             }
         } END_PLATFORM_STRING(env, toPath);

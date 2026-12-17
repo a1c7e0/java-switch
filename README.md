@@ -1,67 +1,48 @@
 # java-switch
 
-Native Java runtime engineering for Nintendo Switch 1 / Horizon / libnx.
-Extracted from [Switchcraft](https://github.com/a1c7e0/switchcraft/tree/1.12.2)
+Native Java runtime engineering for Nintendo Switch 1 (Horizon OS / libnx).
+Initially extracted from [Switchcraft](https://github.com/a1c7e0/switchcraft/tree/legacy/1.12.2)
 at `feb2f4dd076d453d4f2db2be45096aecd4f2c2e7`.
 
-The current working baseline is an interpreter-only miniJVM Java 8 diagnostic:
-real JAR class loading, exceptions, reflection, threads, file I/O, allocation
-and a statically registered native method. Cross-compilation and host tests
-are verified; **the R2 Java8 diagnostic also passed on a physical Switch**. This baseline cannot run
-modern Minecraft and does not implement standard JNI Invocation.
+## Runtime status
 
-The main runtime target is **Java 25**, required by Minecraft
-`26.4-snapshot-6`. A genuine OpenJDK 25 Zero VM, eight base native archives
-and optional `java.instrument`/manifest archives now cross-build and link into
-`java25-test.nro`. The instrument profile includes real HotSpot JVMTI. Its runtime image
-contains target-built classfile-69 classes, configuration and data. **R3 physical logs confirm JNI_CreateJavaVM succeeds and java.base class-loader
-code executes. Hello and JNI/FFM workloads cannot find their application
-classes, and startup-agent loading aborts before premain.** Minecraft's
-Horizon title screen has not been demonstrated. R3 passed VM initialization after the guard-page fix. R4 preserves SD device
-roots during NIO realpath resolution and adds JAR/resource diagnostics; the
-new classpath changes require a fresh physical retest. See [the new feedback](docs/DEVICE_FEEDBACK_2026_11_09.md).
+| Target / Artifact | Purpose | Cross-build & Host | Physical Switch Status |
+| --- | --- | --- | --- |
+| `java-test.nro` | miniJVM Java 8 interpreter diagnostic | PASS | **R2 PASS** (Java 8 I/O, reflection, threads, allocation) |
+| `ffi-test.nro` | AAPCS64 downcalls, libnx W^X closures, public `vmem` probe | PASS | **B7 FFI/thread PASS**; public `vmem` unsupported in Applet/0-sysres mode (`0xfa01`) |
+| `zero-services-test.nro` | Standalone HotSpot time, sync, TLS, thread, SafeFetch & Alias memory probes (no VM) | PASS | **R4 launch + `L` private-memory probe PASS** |
+| `java25-test.nro` | Genuine OpenJDK 25 Zero VM (`--with-instrument` / `--with-minecraft` 10-module image) | PASS | **R3/R4 reached `JNI_CreateJavaVM` + `vm-ready`**, then failed class lookup on `sdmc:/` |
+| `javaswitch-horizon-sdk.tar.gz` | Public ABI 1 (`include/javaswitch/runtime.h`) VM-free SDK + `vmem` + native resolver | PASS | Consumed by Switchcraft |
 
-`java25-test.nro` A attempts the Java25 Hello JAR. X attempts the real JNI,
-thread, NIO and FFM downcall/upcall suite on that VM. The optional instrument
-profile adds Y for a real startup javaagent/Class-File API transformation.
-Relaunch the application in a fresh process before selecting another mode. It records status, stdout and stderr under
-`switch/mc-runtime/logs/`. Install the complete generated SD tree, including
-`runtimes/openjdk25`; the NRO alone does not contain the class image.
+Recent fixes (pending fresh physical Switch verification; **never** claim Horizon execution from host tests):
+- Restored Horizon `sdmc:/` & `romfs:/` device roots in `ParseUtil.decodeFileURLPath`, `FileURLMapper`, `URLClassPath`, `URLJarFile`, `sun.net.www.protocol.file.Handler`, `java.io.UnixFileSystem.fromURIPath`, `UnixUriUtils.fromUri` (decoding `%3A` before checking device roots to prevent `sdmc:/sdmc:/...` corruption), and `libinstrument` (`FileSystemSupport_md.c`).
+- Added Horizon `EEXIST`-safe regular file replacement (`horizon_rename_replace`) for `java.io.File.renameTo` and `java.nio.file.Files.move(..., REPLACE_EXISTING)`.
+- Guarded `os::wait_for_keypress_at_exit()` with `if (!PauseAtExit) return;` to eliminate unintended blocking `getchar()` / stderr output on normal VM teardown.
+- Added lock-free post-seal lookup fast path in `src/native_resolver.c` and cooperative `sched_yield()` in `horizon_file_cursor.c`.
 
-The public runtime SDK remains **ABI 1**. Its ordinary SDK archive contains no
-VM, so its Java25 backend reports unavailable until explicitly linked with the
-real VM and native provider. A separate experimental static-runtime package
-contains those integration inputs. The unchanged adapter also passes real
-host Java25 JNI/FFM tests. See [the handoff](docs/SWITCHCRAFT_HANDOFF.md),
-[port status](docs/JAVA25_PORT.md) and [hardware checklist](docs/HARDWARE_TEST_MATRIX.md).
+## Building
 
-`ffi-test.nro` preserves native AAPCS64 and libnx W^X tests. The independent
-`zero-services-test.nro` links actual HotSpot time, synchronization, TLS, thread,
-SafeFetch and Alias-memory services. It has no Java VM. Host mocks, ARM64
-instruction emulation, cross-linking and physical-device results are recorded
-separately. Source packages include the pinned OpenJDK archive and port notices.
+Requires Linux x86_64, Python 3.12+, GCC/G++, Make, `patch`, `git`, and HTTPS access. Set `DEVKITPRO=/path/to/devkitpro` to reuse an existing toolchain.
 
 ```sh
+# Baseline SDK, miniJVM Java 8 NRO, FFI NRO, host tests, and packages:
 bash scripts/build-all.sh
-# Optional complete experimental VM build, including startup agents:
-bash scripts/build-openjdk25-runtime.sh --with-instrument
+
+# Complete experimental OpenJDK 25 Zero VM + JVMTI/instrument + 10-module Minecraft profile:
+bash scripts/build-openjdk25-runtime.sh --with-instrument --with-minecraft
 ```
 
-Requires Linux x86_64, Python 3.12+, GCC/G++, Make, patch, Git and HTTPS access.
-Set `DEVKITPRO=/path/to/devkitpro` to reuse a toolchain. The same digest-pinned
-toolchain extraction fallback is available for small disks. Generated files are
-under `build/` and `dist/`; dependencies are hash-locked.
+Generated outputs are placed in `build/` and `dist/`. `java25-test.nro` expects the matching `runtimes/openjdk25/` image under `sdmc:/switch/mc-runtime/`.
 
-Copy the generated SD package to the card root and run `java-test.nro` using
-application-mode hbmenu. Press A for bundled tests; X runs a trusted Java 8 JAR
-named `UserMain` from `sdmc:/switch/mc-runtime/tests/user.jar`. The runtime SD
-root remains shared with Switchcraft for compatibility. Logs are at
-`sdmc:/switch/mc-runtime/logs/java-test.log`. A synchronous Java call runs once
-per process and may require HOME/relaunch if a custom program does not return.
+## Device testing
 
-Original SDK/diagnostic code is MIT; the shared Alias coordinator retains its
-per-file GPL-2.0-only notice. The OpenJDK port overlay and its component
-tests are GPL-2.0-only or retain their upstream per-file license. miniJVM C is MIT,
-its Java class library retains GPL-2.0
-and per-file exception notices. Complete class-library and modified C source
-accompany distributions. No game JARs or account credentials are included.
+1. Copy `dist/COPY_TO_SD/` contents to the Switch SD card root.
+2. Launch via **application-mode hbmenu** under Atmosphère on Switch 1.
+3. For `java25-test.nro`: press **A** (`HelloHorizon25`), **X** (`Java25Smoke` JNI/NIO/FFM suite), or **Y** (`AgentSmoke` startup `-javaagent` / Class-File API transform).
+4. **One VM per process**: relaunch the application from hbmenu before selecting another mode. Logs and unique tick-named VM stdout/stderr captures are saved to `sdmc:/switch/mc-runtime/logs/`.
+
+See [port status](docs/JAVA25_PORT.md), [Switchcraft handoff](docs/SWITCHCRAFT_HANDOFF.md), [hardware checklist](docs/HARDWARE_TEST_MATRIX.md), and device logs under `docs/evidence/`.
+
+## Licensing
+
+Original SDK and diagnostic code is MIT (`LICENSE`); the shared Alias coordinator (`src/horizon_alias.c`) retains GPL-2.0-only. OpenJDK 25 Horizon port overlays and component tests retain GPL-2.0-only (with Classpath exception where noted). miniJVM C code is MIT; its Java 8 class library is GPL-2.0 with Classpath exception. Complete source archives and third-party notices under `licenses/` accompany every distribution.
